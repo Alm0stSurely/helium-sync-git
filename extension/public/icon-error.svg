@@ -1,0 +1,4 @@
+<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M64 10C35.2812 10 12 33.2812 12 62C12 82.1562 23.4688 99.625 40.4062 108.281L54 118L64 110L74 118L87.5938 108.281C104.531 99.625 116 82.1562 116 62C116 33.2812 92.7188 10 64 10Z" fill="#dc3545"/>
+  <path d="M64 35V75M64 90V95" stroke="white" stroke-width="12" stroke-linecap="round"/>
+</svg>

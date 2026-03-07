@@ -2,7 +2,7 @@
 pkgname=helium-sync
 pkgver=0.3.0
 pkgrel=1
-pkgdesc="Synchronize Helium browser profile data across devices using Amazon S3"
+pkgdesc="Synchronize Helium browser profile data across devices using a private Git repository"
 arch=('x86_64')
 url="https://github.com/stonespren/helium-sync"
 license=('MIT')

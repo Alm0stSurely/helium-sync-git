@@ -18,8 +18,8 @@ func newSetupCmd() *cobra.Command {
 		Use:   "setup",
 		Short: "Run initial setup for helium-sync",
 		Long: `Run the interactive setup wizard to configure helium-sync.
-This will configure AWS credentials, S3 bucket, Helium browser path,
-sync interval, and install the systemd timer.`,
+This will configure your private Git repository, encryption key, 
+Helium browser path, and sync frequency.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runSetup(nonInteractive, configFile, uninstall)
 		},
@@ -33,7 +33,7 @@ sync interval, and install the systemd timer.`,
 }
 
 func runSetup(nonInteractive bool, configFile string, uninstall bool) error {
-	scriptData, err := heliumsync.SetupScript.ReadFile("scripts/setup.sh")
+	scriptData, err := heliumsync.SetupScript.ReadFile("scripts/install.sh")
 	if err != nil {
 		return fmt.Errorf("reading embedded setup script: %w", err)
 	}

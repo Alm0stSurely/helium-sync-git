@@ -1,260 +1,115 @@
-# helium-sync
+# ☁️ Helium Sync Git
 
-Synchronize selected Helium browser profile data across devices using Amazon S3.
+**Helium Sync** is a powerful, privacy-focused synchronization tool for the [Helium Browser](https://github.com/imputnet/helium). It allows you to securely sync your browser profile (Bookmarks, History, Extensions, and Preferences) across multiple devices using a private Git repository
 
-## What it does
+> [!IMPORTANT]  
+> This is a  fork of the original work by **[stonespren](https://github.com/stonespren)**. This version adds **End-to-End Encryption (E2EE)**, a **Git Backend**, a **System Tray UI**, and a **Browser Extension**. If you want to use S3, please use the original work.
 
-helium-sync copies a strict subset of Helium browser profile data to and from an S3 bucket. It runs as a systemd user timer, performing incremental syncs at a configurable interval.
+---
 
-**Synced data:** Preferences, Bookmarks, History, Extensions/, Local Extension Settings/
+## ✨ Features
 
-**Never synced:** Cookies, Login Data, Web Data, Network/, Cache/, GPUCache/, Code Cache/, Service Worker/, Sessions/, \*.ldb files
+- 🔐 **End-to-End Encryption (AES-256-GCM)**: Your data is encrypted locally with your private `sync_key` before being uploaded. No one (not even GitHub) can read your data.
+- 📦 **Git Backend**: Use a private GitHub/GitLab repository for storage.
+- 🔑 **SSH & 1Password Support**: Automatically uses your system's SSH keys and 1Password agent for passwordless, secure authentication.
+- 🌐 **Browser Extension (WXT)**: Trigger syncs and view real-time progress directly from your browser toolbar.
+- 🖥️ **System Tray**: A cross-platform tray icon for manual syncs and quick access to logs/config.
+- 🔄 **Smart Three-Way Merge**: Intelligent conflict resolution for bookmarks and history.
 
-## Installation
+---
 
-### Arch Linux (AUR)
+## 🚀 One-Click Setup (Recommended)
 
-```
-git clone https://github.com/stonespren/helium-sync.git
-cd helium-sync/packaging/arch
-makepkg -si
-```
+The easiest way to get started on Linux is our interactive installer:
 
-### From source
-
-Requirements: Go 1.21+, AWS CLI v2
-
-```
-git clone https://github.com/stonespren/helium-sync.git
+```bash
 cd helium-sync
-CGO_ENABLED=0 go build -o helium-sync ./cmd/helium-sync/
-sudo install -Dm755 helium-sync /usr/bin/helium-sync
+./scripts/install.sh
 ```
 
-## Setup
+**The script will:**
+1. Build the Go engine and Tray icon.
+2. Build the WXT Browser Extension.
+3. Guide you through Git and Encryption Key configuration.
+4. Link the extension to your browser (Chrome/Brave/Helium).
 
-Run the setup script:
+---
 
-```
-./scripts/setup.sh
-```
+## 🛠 Manual Installation
 
-The script will:
+### 1. Prerequisites
+- **Go** (1.21+)
+- **Node.js & npm**
+- A **Private Git Repository** (Use an SSH URL like `git@github.com:user/repo.git`).
 
-1. Install required dependencies (if on Arch Linux)
-2. Configure AWS credentials (uses existing `~/.aws/credentials` or creates new)
-3. Select or create an S3 bucket
-4. Set the Helium browser config path (default: `~/.config/net.imput.helium/`)
-5. Detect existing profiles
-6. Set the sync interval
-7. Create and enable the systemd timer
-8. Optionally run an initial sync
+### 2. Build and Run
+```bash
+# Build the engine
+cd helium-sync
+go build -o helium-sync ./cmd/helium-sync
 
-### Non-interactive setup
-
-```
-./scripts/setup.sh --non-interactive --config /path/to/config.json
-```
-
-### Uninstall
-
-```
-./scripts/setup.sh --uninstall
+# Start the Tray Icon
+./helium-sync tray &
 ```
 
-## CLI usage
+### 3. Register the Browser Extension
+1. Go to `chrome://extensions` in your browser.
+2. Enable **Developer Mode**.
+3. Click **Load Unpacked** and select `helium-sync/extension/.output/chrome-mv3`.
+4. Copy the **Extension ID** and run `./scripts/install.sh` to link it, or manually update your `NativeMessagingHosts` config.
 
-### Sync
+---
 
-```
-# Sync all profiles
-helium-sync sync
+## 🛡️ Security & Privacy
 
-# Sync a specific profile
-helium-sync sync --profile Default
-```
+### Why use a `sync_key`?
+Without a sync key, your data is stored in Git as plain text. By setting a `sync_key` in your `config.json`, Helium Sync will:
+1. Derive a unique key using PBKDF2.
+2. Encrypt every file using AES-256-GCM.
+3. Only upload the encrypted "blobs" to Git.
 
-### Restore
+**Your `sync_key` never leaves your computer.**
 
-```
-# Interactive profile selection
-helium-sync restore
+### What is NOT synced?
+To keep you safe, Helium Sync **never** uploads:
+- ❌ **Cookies**: Keeps you logged out on remote devices.
+- ❌ **Passwords**: Uses the browser's native local encryption.
+- ❌ **Active Sessions**: Prevents session hijacking.
 
-# Restore all profiles
-helium-sync restore --all
-```
+---
 
-Restore always prompts before overwriting local data.
+## 📁 Project Structure
 
-### Status
+- `helium-sync/`: Core Go logic.
+  - `internal/encryption/`: AES-GCM implementation.
+  - `internal/git/`: Git transport layer.
+  - `cmd/helium-sync/tray.go`: System tray UI.
+- `extension/`: WXT-based browser extension.
+- `scripts/`: Setup and autostart utilities.
 
-```
-helium-sync status
-```
+---
 
-Displays: last sync time, next scheduled sync, sync enabled/disabled, tracked profiles, health status.
+## 🧪 Testing
 
-### Configuration
+Helium Sync includes a suite of unit tests to ensure your data remains secure and the synchronization logic is sound.
 
-```
-# Show config
-helium-sync config
-
-# Edit config
-helium-sync config --edit
-helium-sync config -e
-```
-
-### Logs
-
-```
-helium-sync logs
-```
-
-### Enable/disable automatic sync
-
-```
-helium-sync --enable
-helium-sync --disable
+### Running Tests
+To run all tests in the project:
+```bash
+cd helium-sync
+go test ./...
 ```
 
-### Help
+### What is covered?
+- **Encryption**: Verifies that AES-256-GCM correctly encrypts/decrypts and handles key derivation.
+- **Config**: Ensures settings are parsed correctly and defaults are applied.
+- **Sync Logic**: Validates the three-way comparison engine used to detect conflicts.
 
-```
-helium-sync help
-```
+---
 
-## Configuration
+## 🙏 Credits & License
+- Original Logic: **[stonespren/helium-sync](https://github.com/stonespren/helium-sync)**
+- License: MIT
 
-Config file: `~/.config/helium-sync/config.json`
-
-```json
-{
-  "helium_dir": "/home/user/.config/net.imput.helium",
-  "s3_bucket": "my-helium-sync-bucket",
-  "s3_region": "us-east-1",
-  "aws_profile": "default",
-  "sync_interval_minutes": 15,
-  "log_level": "info",
-  "sse_s3": true
-}
-```
-
-Logs: `~/.local/state/helium-sync/helium-sync.log`
-
-Device ID: `~/.config/helium-sync/device_id`
-
-## How sync works
-
-1. Scan local profile for allowed files
-2. Compute SHA256 checksums for each file
-3. Download the remote manifest from S3
-4. Compare checksums to determine what changed
-5. Upload new/changed local files, download new/changed remote files
-6. Update the remote manifest
-7. Record the last sync timestamp locally
-
-Only changed files are transferred. Files larger than 8MB use multipart upload.
-
-## S3 layout
-
-```
-s3://<bucket>/helium-profiles/<profile_name>/
-├── manifest.json
-└── files/
-    ├── Preferences
-    ├── Bookmarks
-    ├── History
-    ├── Extensions/...
-    └── Local Extension Settings/...
-```
-
-## Conflict resolution
-
-- Background sync uses last-writer-wins (based on `last_sync_timestamp`)
-- Manual sync shows a summary of differences when both sides changed
-- The `restore` command always prompts before overwriting
-
-## Troubleshooting
-
-### Sync fails with "profile is locked"
-
-Helium browser is running and holds a lock on the profile directory. Close Helium or wait for the next sync cycle.
-
-### "another sync is already running"
-
-A previous sync process is still running or crashed without releasing its lock. If no sync is running, remove the lock file:
-
-```
-rm ~/.config/helium-sync/helium-sync.lock
-```
-
-### AWS credential errors
-
-Verify your credentials:
-
-```
-aws sts get-caller-identity --profile <your-profile>
-```
-
-Re-run setup to reconfigure:
-
-```
-./scripts/setup.sh
-```
-
-### Timer not running
-
-Check timer status:
-
-```
-systemctl --user status helium-sync.timer
-systemctl --user status helium-sync.service
-```
-
-Re-enable:
-
-```
-helium-sync --enable
-```
-
-### Check logs
-
-```
-helium-sync logs
-```
-
-Or read the log file directly:
-
-```
-cat ~/.local/state/helium-sync/helium-sync.log
-```
-
-## Known limitations
-
-- Sync is not real-time. It runs on a timer interval.
-- Concurrent edits to the same profile from multiple devices between syncs will result in last-writer-wins for each file.
-- Extension data in `Extensions/` and `Local Extension Settings/` may be large, increasing sync time.
-- The application does not sync while Helium holds a profile lock (browser is running).
-- Log rotation keeps only one rotated file (10MB max per file).
-
-## Data loss risk
-
-**This tool modifies browser profile data.** While it only touches files in the allowlist, there is inherent risk in synchronizing profile data across devices:
-
-- A corrupted file on one device can propagate to others
-- Last-writer-wins conflict resolution may discard changes
-- Restoring from S3 overwrites local profile data
-
-**Back up your profile data before first use.** The developers are not responsible for data loss.
-
-## Bug reporting
-
-File issues at the project repository. Include:
-
-1. Output of `helium-sync status`
-2. Relevant log entries from `helium-sync logs`
-3. Your OS and Helium version
-4. Steps to reproduce the issue
-
-Do not include AWS credentials or other secrets in bug reports.
+---
+*Maintained with ❤️ for the Helium community.*

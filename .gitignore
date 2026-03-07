@@ -1,5 +1,5 @@
 # Build output
-helium-sync
+/helium-sync
 !cmd/helium-sync
 *.exe
 
@@ -25,3 +25,8 @@ packaging/arch/*.pkg.tar.*
 
 # Logs and state (local runtime)
 *.log
+
+# Node.js / Extension
+node_modules/
+/extension/.output/
+/extension/.wxt/

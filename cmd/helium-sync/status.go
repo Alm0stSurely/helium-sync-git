@@ -52,8 +52,8 @@ func runStatus() error {
 	}
 
 	fmt.Printf("Sync interval: %d minutes\n", cfg.SyncInterval)
-	fmt.Printf("S3 bucket: %s\n", cfg.S3Bucket)
-	fmt.Printf("Region: %s\n", cfg.S3Region)
+	fmt.Printf("Git Repo: %s\n", cfg.GitURL)
+	fmt.Printf("Branch:   %s\n", cfg.GitBranch)
 
 	// Device ID
 	deviceID, err := config.GetDeviceID()

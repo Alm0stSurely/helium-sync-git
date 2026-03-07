@@ -139,6 +139,32 @@ func WithComponent(component string) *Logger {
 	}
 }
 
+type LogListener interface {
+	OnLog(entry LogEntry)
+}
+
+var (
+	listeners   []LogListener
+	listenersMu sync.Mutex
+)
+
+func AddLogListener(l LogListener) {
+	listenersMu.Lock()
+	defer listenersMu.Unlock()
+	listeners = append(listeners, l)
+}
+
+func RemoveLogListener(l LogListener) {
+	listenersMu.Lock()
+	defer listenersMu.Unlock()
+	for i, listener := range listeners {
+		if listener == l {
+			listeners = append(listeners[:i], listeners[i+1:]...)
+			break
+		}
+	}
+}
+
 func (l *Logger) log(level Level, msg string, errStr string) {
 	if level < l.level {
 		return
@@ -150,6 +176,14 @@ func (l *Logger) log(level Level, msg string, errStr string) {
 		Component: l.component,
 		Error:     errStr,
 	}
+
+	// Notify listeners (like the browser extension)
+	listenersMu.Lock()
+	for _, listener := range listeners {
+		listener.OnLog(entry)
+	}
+	listenersMu.Unlock()
+
 	data, _ := json.Marshal(entry)
 	l.mu.Lock()
 	defer l.mu.Unlock()

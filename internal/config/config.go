@@ -24,13 +24,13 @@ const (
 // Config represents the application configuration.
 type Config struct {
 	HeliumDir    string   `json:"helium_dir"`
-	S3Bucket     string   `json:"s3_bucket"`
-	S3Region     string   `json:"s3_region"`
-	AWSProfile   string   `json:"aws_profile,omitempty"`
+	GitURL       string   `json:"git_url,omitempty"`
+	GitBranch    string   `json:"git_branch,omitempty"`
+	GitToken     string   `json:"git_token,omitempty"`
+	SyncKey      string   `json:"sync_key,omitempty"` // Encryption passphrase
 	SyncInterval int      `json:"sync_interval_minutes"`
 	SyncProfiles []string `json:"sync_profiles,omitempty"`
 	LogLevel     string   `json:"log_level"`
-	SSE          bool     `json:"sse_s3"`
 }
 
 var (

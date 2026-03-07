@@ -14,10 +14,10 @@ var version = "dev"
 func main() {
 	rootCmd := &cobra.Command{
 		Use:   "helium-sync",
-		Short: "Synchronize Helium browser profile data via S3",
+		Short: "Synchronize Helium browser profile data via Git",
 		Long: `helium-sync synchronizes selected Helium browser profile data
-across devices using Amazon S3. It supports automatic background sync
-via systemd timer and manual control via CLI.`,
+across devices using a private Git repository. It supports automatic background sync
+via systemd timer, a system tray icon, and a browser extension.`,
 		Version: version,
 	}
 
@@ -43,6 +43,20 @@ via systemd timer and manual control via CLI.`,
 		newLogsCmd(),
 		newStatusCmd(),
 		newSetupCmd(),
+		&cobra.Command{
+			Use:   "native-host",
+			Short: "Run the browser native messaging host",
+			Run: func(cmd *cobra.Command, args []string) {
+				RunNativeHost()
+			},
+		},
+		&cobra.Command{
+			Use:   "tray",
+			Short: "Run the system tray icon",
+			Run: func(cmd *cobra.Command, args []string) {
+				RunTray()
+			},
+		},
 	)
 
 	if err := rootCmd.Execute(); err != nil {

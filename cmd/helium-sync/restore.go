@@ -20,8 +20,8 @@ func newRestoreCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "restore",
-		Short: "Restore profile data from S3",
-		Long:  "Download and restore Helium browser profile data from S3.",
+		Short: "Restore profile data from remote",
+		Long:  "Download and restore Helium browser profile data from the remote repository.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runRestore(all)
 		},

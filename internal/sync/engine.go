@@ -12,9 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/stonespren/helium-sync/internal/backend"
 	"github.com/stonespren/helium-sync/internal/config"
+	"github.com/stonespren/helium-sync/internal/git"
 	"github.com/stonespren/helium-sync/internal/profile"
-	s3client "github.com/stonespren/helium-sync/internal/s3"
 )
 
 const (
@@ -52,24 +53,34 @@ const (
 	ChoiceKeepRemote ConflictChoice = 2
 )
 
+// ConflictResolver is a function that returns a resolution choice for a set of conflicts.
+type ConflictResolver func(profileName string, conflicts []Delta) (ConflictChoice, error)
+
 // Engine performs sync operations.
 type Engine struct {
-	cfg      *config.Config
-	s3       *s3client.Client
-	logger   *Logger
-	progress *ProgressBar
+	cfg              *config.Config
+	backend          backend.Backend
+	logger           *Logger
+	progress         *ProgressBar
+	conflictResolver ConflictResolver
+}
+
+// SetConflictResolver sets a custom function to handle merge conflicts.
+func (e *Engine) SetConflictResolver(resolver ConflictResolver) {
+	e.conflictResolver = resolver
 }
 
 // NewEngine creates a new sync engine.
 func NewEngine(cfg *config.Config) (*Engine, error) {
-	client, err := s3client.New(cfg)
+	b, err := git.New(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("creating S3 client: %w", err)
+		return nil, fmt.Errorf("creating Git backend: %w", err)
 	}
+
 	return &Engine{
-		cfg:    cfg,
-		s3:     client,
-		logger: WithComponent("sync"),
+		cfg:     cfg,
+		backend: b,
+		logger:  WithComponent("sync"),
 	}, nil
 }
 
@@ -169,7 +180,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 		return nil, fmt.Errorf("getting device ID: %w", err)
 	}
 
-	remoteManifest, err := e.s3.GetManifest(ctx, prof.Name)
+	remoteManifest, err := e.backend.GetManifest(ctx, prof.Name)
 	if err != nil {
 		return nil, fmt.Errorf("getting remote manifest: %w", err)
 	}
@@ -209,7 +220,13 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 	// Resolve conflicts
 	conflictChoice := ChoiceKeepLocal // default: last-writer-wins in background
 	if len(conflicts) > 0 {
-		if interactive {
+		if e.conflictResolver != nil {
+			choice, err := e.conflictResolver(prof.Name, conflicts)
+			if err != nil {
+				return nil, fmt.Errorf("custom conflict resolution: %w", err)
+			}
+			conflictChoice = choice
+		} else if interactive {
 			choice, err := promptConflictResolution(conflicts)
 			if err != nil {
 				return nil, fmt.Errorf("conflict resolution: %w", err)
@@ -248,7 +265,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 					return
 				}
 				e.logger.Debugf("uploading (new local): %s", d.RelPath)
-				if err := e.s3.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath); err != nil {
+				if err := e.backend.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("upload %s: %v", d.RelPath, err))
 					return
 				}
@@ -259,7 +276,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 				// New remote file — download
 				localPath := filepath.Join(prof.Path, d.RelPath)
 				e.logger.Debugf("downloading (new remote): %s", d.RelPath)
-				if err := e.s3.DownloadFile(ctx, prof.Name, d.RelPath, localPath); err != nil {
+				if err := e.backend.DownloadFile(ctx, prof.Name, d.RelPath, localPath); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("download %s: %v", d.RelPath, err))
 					return
 				}
@@ -273,7 +290,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 					return
 				}
 				e.logger.Debugf("uploading (local changed): %s", d.RelPath)
-				if err := e.s3.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath); err != nil {
+				if err := e.backend.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("upload %s: %v", d.RelPath, err))
 					return
 				}
@@ -284,7 +301,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 				// Remote changed, local same as baseline — download
 				localPath := filepath.Join(prof.Path, d.RelPath)
 				e.logger.Debugf("downloading (remote changed): %s", d.RelPath)
-				if err := e.s3.DownloadFile(ctx, prof.Name, d.RelPath, localPath); err != nil {
+				if err := e.backend.DownloadFile(ctx, prof.Name, d.RelPath, localPath); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("download %s: %v", d.RelPath, err))
 					return
 				}
@@ -299,7 +316,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 						return
 					}
 					e.logger.Debugf("uploading (conflict, keep local): %s", d.RelPath)
-					if err := e.s3.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath); err != nil {
+					if err := e.backend.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath); err != nil {
 						result.Errors = append(result.Errors, fmt.Sprintf("upload %s: %v", d.RelPath, err))
 						return
 					}
@@ -308,7 +325,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 				} else {
 					localPath := filepath.Join(prof.Path, d.RelPath)
 					e.logger.Debugf("downloading (conflict, keep remote): %s", d.RelPath)
-					if err := e.s3.DownloadFile(ctx, prof.Name, d.RelPath, localPath); err != nil {
+					if err := e.backend.DownloadFile(ctx, prof.Name, d.RelPath, localPath); err != nil {
 						result.Errors = append(result.Errors, fmt.Sprintf("download %s: %v", d.RelPath, err))
 						return
 					}
@@ -319,7 +336,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 			case d.LocalDeleted:
 				// File deleted locally, still in remote — remove from remote
 				e.logger.Debugf("deleting from remote (deleted locally): %s", d.RelPath)
-				if err := e.s3.DeleteFile(ctx, prof.Name, d.RelPath); err != nil {
+				if err := e.backend.DeleteFile(ctx, prof.Name, d.RelPath); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("delete %s: %v", d.RelPath, err))
 					return
 				}
@@ -343,12 +360,12 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 
 	// Step 6: Update remote manifest
 	now := time.Now().UTC()
-	newManifest := &s3client.Manifest{
+	newManifest := &backend.Manifest{
 		DeviceID:         deviceID,
 		LastSyncTimestamp: now,
 		FileChecksums:    mergedChecksums,
 	}
-	if err := e.s3.PutManifest(ctx, prof.Name, newManifest); err != nil {
+	if err := e.backend.PutManifest(ctx, prof.Name, newManifest); err != nil {
 		return nil, fmt.Errorf("updating manifest: %w", err)
 	}
 
@@ -409,12 +426,12 @@ func (e *Engine) SyncAllProfiles(ctx context.Context, interactive bool) ([]*Sync
 	return results, nil
 }
 
-// RestoreProfile downloads all files for a profile from S3.
+// RestoreProfile downloads all files for a profile from the remote repository.
 func (e *Engine) RestoreProfile(ctx context.Context, prof profile.Profile) (*SyncResult, error) {
 	e.logger.Infof("restoring profile: %s", prof.Name)
 	result := &SyncResult{ProfileName: prof.Name}
 
-	manifest, err := e.s3.GetManifest(ctx, prof.Name)
+	manifest, err := e.backend.GetManifest(ctx, prof.Name)
 	if err != nil {
 		return nil, fmt.Errorf("getting manifest: %w", err)
 	}
@@ -431,7 +448,7 @@ func (e *Engine) RestoreProfile(ctx context.Context, prof profile.Profile) (*Syn
 		}
 		localPath := filepath.Join(prof.Path, relPath)
 		e.logger.Debugf("restoring: %s", relPath)
-		if err := e.s3.DownloadFile(ctx, prof.Name, relPath, localPath); err != nil {
+		if err := e.backend.DownloadFile(ctx, prof.Name, relPath, localPath); err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("restore %s: %v", relPath, err))
 			e.incrementProgress()
 			continue
@@ -443,12 +460,12 @@ func (e *Engine) RestoreProfile(ctx context.Context, prof profile.Profile) (*Syn
 
 	deviceID, _ := config.GetDeviceID()
 	now := time.Now().UTC()
-	newManifest := &s3client.Manifest{
+	newManifest := &backend.Manifest{
 		DeviceID:         deviceID,
 		LastSyncTimestamp: now,
 		FileChecksums:    manifest.FileChecksums,
 	}
-	if err := e.s3.PutManifest(ctx, prof.Name, newManifest); err != nil {
+	if err := e.backend.PutManifest(ctx, prof.Name, newManifest); err != nil {
 		e.logger.Error("failed to update manifest after restore", err)
 	}
 	e.saveLastSyncTime(prof.Name, now)
@@ -459,9 +476,9 @@ func (e *Engine) RestoreProfile(ctx context.Context, prof profile.Profile) (*Syn
 	return result, nil
 }
 
-// GetRemoteProfiles returns a list of profiles in S3.
+// GetRemoteProfiles returns a list of profiles in the remote repository.
 func (e *Engine) GetRemoteProfiles(ctx context.Context) ([]string, error) {
-	return e.s3.ListRemoteProfiles(ctx)
+	return e.backend.ListRemoteProfiles(ctx)
 }
 
 // initialUpload uploads all allowed files for the first time.
@@ -471,7 +488,7 @@ func (e *Engine) initialUpload(ctx context.Context, prof profile.Profile, files 
 	e.startProgress("Uploading", len(files))
 	for _, f := range files {
 		e.logger.Debugf("uploading (initial): %s", f.RelPath)
-		if err := e.s3.UploadFile(ctx, prof.Name, f.RelPath, f.FullPath); err != nil {
+		if err := e.backend.UploadFile(ctx, prof.Name, f.RelPath, f.FullPath); err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("upload %s: %v", f.RelPath, err))
 			e.incrementProgress()
 			continue
@@ -482,12 +499,12 @@ func (e *Engine) initialUpload(ctx context.Context, prof profile.Profile, files 
 	e.finishProgress()
 
 	now := time.Now().UTC()
-	manifest := &s3client.Manifest{
+	manifest := &backend.Manifest{
 		DeviceID:         deviceID,
 		LastSyncTimestamp: now,
 		FileChecksums:    checksums,
 	}
-	if err := e.s3.PutManifest(ctx, prof.Name, manifest); err != nil {
+	if err := e.backend.PutManifest(ctx, prof.Name, manifest); err != nil {
 		return nil, fmt.Errorf("initial manifest upload: %w", err)
 	}
 
