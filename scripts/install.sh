@@ -138,7 +138,11 @@ EOF
 fi
 
 # Setup autostart
-"$PROJECT_ROOT/scripts/setup-tray-autostart.sh"
+if [ -f "$PROJECT_ROOT/scripts/setup-tray-autostart.sh" ]; then
+    bash "$PROJECT_ROOT/scripts/setup-tray-autostart.sh"
+else
+    echo -e "${RED}Warning: setup-tray-autostart.sh not found.${NC}"
+fi
 
 echo -e "\n${BLUE}=== Setup Complete! ===${NC}"
 echo "The Tray Icon has been started and set to autostart on login."

@@ -1,7 +1,8 @@
 #!/bin/bash
 
 # Configuration
-PROJECT_ROOT="/home/matt/helium-sync"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BIN_PATH="$PROJECT_ROOT/helium-sync"
 AUTOSTART_DIR="$HOME/.config/autostart"
 DESKTOP_FILE="$AUTOSTART_DIR/helium-sync-tray.desktop"
@@ -26,15 +27,9 @@ EOF
 chmod +x "$DESKTOP_FILE"
 
 # 2. Start the tray now if not running
-if ! pgrep -x "helium-sync" > /dev/null; then
+if ! pgrep -a "helium-sync" | grep "tray" > /dev/null; then
     echo "Starting tray icon..."
-    $BIN_PATH tray &
-else
-    # Check if it's actually the tray running (not just native-host)
-    if ! pgrep -a "helium-sync" | grep "tray" > /dev/null; then
-        echo "Tray not running, starting it..."
-        $BIN_PATH tray &
-    fi
+    nohup "$BIN_PATH" tray > /dev/null 2>&1 &
 fi
 
 echo "Tray icon set to autostart on login."
