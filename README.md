@@ -51,6 +51,9 @@ go build -o helium-sync ./cmd/helium-sync
 # Sync your data (Use --force if your browser is currently open)
 ./helium-sync sync --force
 
+# Securely migrate credentials to your system keyring
+./helium-sync --migrate-config
+
 # Start the Tray Icon
 ./helium-sync tray &
 ```
@@ -67,11 +70,20 @@ go build -o helium-sync ./cmd/helium-sync
 
 ### Why use a `sync_key`?
 Without a sync key, your data is stored in Git as plain text. By setting a `sync_key` in your `config.json`, Helium Sync will:
-1. Derive a unique key using PBKDF2.
+1. Derive a unique key using PBKDF2 (600,000 iterations).
 2. Encrypt every file using AES-256-GCM.
 3. Only upload the encrypted "blobs" to Git.
 
 **Your `sync_key` never leaves your computer.**
+
+### 🔑 System Keyring Integration
+Helium Sync now automatically integrates with your system's secure keyring (GNOME Keyring, KWallet, macOS Keychain, or Windows Credential Manager).
+- **Sensitive Credentials**: `GitToken` and `SyncKey` are no longer stored in plain text in `config.json`.
+- **Automatic Migration**: The first time you sync, Helium Sync will move your credentials to the keyring and strip them from the local JSON file.
+- **Manual Migration**: You can trigger this manually at any time:
+  ```bash
+  ./helium-sync --migrate-config
+  ```
 
 ### What is NOT synced?
 To keep you safe, Helium Sync **never** uploads:
