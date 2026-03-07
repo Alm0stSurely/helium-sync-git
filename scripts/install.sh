@@ -104,6 +104,9 @@ cat <<EOF > "$CONFIG_FILE"
 }
 EOF
 
+# Migrate secrets to system keyring and clear plain-text fields
+"$BIN_PATH" --migrate-config
+
 # 5. Browser Registration
 echo -e "\n${GREEN}[5/5] Registering with Browsers...${NC}"
 echo "Please ensure the extension is loaded in your browser."

@@ -41,8 +41,8 @@ func New(cfg *config.Config) (*GitBackend, error) {
 		repoDir: filepath.Join(config.StateDir(), "repo"),
 		url:     cfg.GitURL,
 		branch:  branch,
-		token:   cfg.GitToken,
-		syncKey: cfg.SyncKey,
+		token:   cfg.GetGitToken(),
+		syncKey: cfg.GetSyncKey(),
 	}, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/stonespren/helium-sync/internal/config"
 )
 
 // version is set at build time via -ldflags "-X main.version=<ver>".
@@ -23,10 +24,15 @@ via systemd timer, a system tray icon, and a browser extension.`,
 
 	var enableSync bool
 	var disableSync bool
+	var migrateConfig bool
 	rootCmd.PersistentFlags().BoolVar(&enableSync, "enable", false, "Enable automatic syncing")
 	rootCmd.PersistentFlags().BoolVar(&disableSync, "disable", false, "Disable automatic syncing")
+	rootCmd.PersistentFlags().BoolVar(&migrateConfig, "migrate-config", false, "Migrate credentials to keyring")
 
 	rootCmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if migrateConfig {
+			return runMigrate()
+		}
 		if enableSync {
 			return runEnable()
 		}
@@ -71,4 +77,17 @@ func exitError(msg string, err error) {
 		fmt.Fprintf(os.Stderr, "Error: %s\n", msg)
 	}
 	os.Exit(1)
+}
+
+func runMigrate() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	// Save automatically migrates to keyring and clears JSON fields
+	if err := config.Save(cfg); err != nil {
+		return err
+	}
+	fmt.Println("Credentials successfully migrated to system keyring.")
+	return nil
 }
