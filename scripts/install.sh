@@ -20,7 +20,6 @@ echo -e "${BLUE}=======================================${NC}"
 echo -e "\n${GREEN}[1/5] Detecting System & Installing Dependencies...${NC}"
 if [ -f /etc/arch-release ] || [ -f /etc/artix-release ]; then
     echo "Arch-based system detected."
-    # Try multiple common appindicator package names for Arch/CachyOS
     ARCH_DEPS="go nodejs npm xdg-utils"
     if pacman -Si libayatana-appindicator-gtk3 > /dev/null 2>&1; then
         ARCH_DEPS="$ARCH_DEPS libayatana-appindicator-gtk3"
@@ -75,8 +74,21 @@ fi
 read -p "Enter your private Git Repository URL [${EXISTING_URL}]: " GIT_URL
 GIT_URL=${GIT_URL:-$EXISTING_URL}
 
-read -p "Enter your private Sync Key (End-to-End Encryption) [${EXISTING_KEY}]: " SYNC_KEY
-SYNC_KEY=${SYNC_KEY:-$EXISTING_KEY}
+if [ ! -z "$EXISTING_KEY" ]; then
+    echo -e "Existing Sync Key found. ${BLUE}(Hidden for security)${NC}"
+    read -p "Do you want to update the Sync Key? (y/N): " UPDATE_KEY
+    if [[ "$UPDATE_KEY" =~ ^[Yy]$ ]]; then
+        echo -n "Enter a new private Sync Key: "
+        read -s SYNC_KEY
+        echo ""
+    else
+        SYNC_KEY=$EXISTING_KEY
+    fi
+else
+    echo -n "Enter a private Sync Key (End-to-End Encryption): "
+    read -s SYNC_KEY
+    echo ""
+fi
 
 read -p "Enter your Helium profile path (Press Enter for default: ~/.config/net.imput.helium): " HELIUM_DIR
 HELIUM_DIR=${HELIUM_DIR:-"$HOME/.config/net.imput.helium"}
