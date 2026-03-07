@@ -20,7 +20,14 @@ echo -e "${BLUE}=======================================${NC}"
 echo -e "\n${GREEN}[1/5] Detecting System & Installing Dependencies...${NC}"
 if [ -f /etc/arch-release ] || [ -f /etc/artix-release ]; then
     echo "Arch-based system detected."
-    sudo pacman -S --needed --noconfirm libayatana-appindicator3 go nodejs npm xdg-utils libappindicator-gtk3
+    # Try multiple common appindicator package names for Arch/CachyOS
+    ARCH_DEPS="go nodejs npm xdg-utils"
+    if pacman -Si libayatana-appindicator-gtk3 > /dev/null 2>&1; then
+        ARCH_DEPS="$ARCH_DEPS libayatana-appindicator-gtk3"
+    elif pacman -Si libappindicator-gtk3 > /dev/null 2>&1; then
+        ARCH_DEPS="$ARCH_DEPS libappindicator-gtk3"
+    fi
+    sudo pacman -S --needed --noconfirm $ARCH_DEPS
 elif [ -f /etc/debian_version ]; then
     echo "Debian/Ubuntu-based system detected."
     sudo apt-get update && sudo apt-get install -y libayatana-appindicator3-dev golang nodejs npm xdg-utils
