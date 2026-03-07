@@ -5,41 +5,71 @@ set -e
 # Colors for output
 GREEN='\033[0;32m'
 BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+RED='\033[0;31m'
+NC='\033[0m'
 
-# Determine the project root (one level up from this script's directory)
+# Determine project root
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 echo -e "${BLUE}=======================================${NC}"
-echo -e "${BLUE}      Helium Sync One-Click Setup      ${NC}"
+echo -e "${BLUE}    Helium Sync All-In-One Installer   ${NC}"
 echo -e "${BLUE}=======================================${NC}"
 
-# 1. Build Go binary
-echo -e "\n${GREEN}[1/4] Building Go Engine...${NC}"
+# 1. Dependency Management
+echo -e "\n${GREEN}[1/5] Detecting System & Installing Dependencies...${NC}"
+if [ -f /etc/arch-release ] || [ -f /etc/artix-release ]; then
+    echo "Arch-based system detected."
+    sudo pacman -S --needed --noconfirm libayatana-appindicator3 go nodejs npm xdg-utils libappindicator-gtk3
+elif [ -f /etc/debian_version ]; then
+    echo "Debian/Ubuntu-based system detected."
+    sudo apt-get update && sudo apt-get install -y libayatana-appindicator3-dev golang nodejs npm xdg-utils
+elif [ -f /etc/fedora-release ]; then
+    echo "Fedora-based system detected."
+    sudo dnf install -y libayatana-appindicator3-devel golang nodejs npm xdg-utils
+else
+    echo -e "${RED}Warning: Unsupported OS. Please ensure Go, Node, and libayatana-appindicator3 are installed manually.${NC}"
+fi
+
+# 2. Build Go Engine
+echo -e "\n${GREEN}[2/5] Building Go Engine...${NC}"
 cd "$PROJECT_ROOT"
-go get github.com/go-git/go-git/v5/plumbing/transport/ssh
 go mod tidy
 go build -o helium-sync ./cmd/helium-sync
 BIN_PATH="$(pwd)/helium-sync"
 
-# 2. Build Extension
-echo -e "\n${GREEN}[2/4] Building Browser Extension...${NC}"
+# Create wrapper
+cat <<EOF > "$PROJECT_ROOT/helium-sync-wrapper.sh"
+#!/bin/bash
+export SSH_AUTH_SOCK=\$HOME/.1password/agent.sock
+$BIN_PATH native-host
+EOF
+chmod +x "$PROJECT_ROOT/helium-sync-wrapper.sh"
+
+# 3. Build Extension
+echo -e "\n${GREEN}[3/5] Building Browser Extension...${NC}"
 cd "$PROJECT_ROOT/extension"
 npm install
 npm run build
 EXT_PATH="$(pwd)/.output/chrome-mv3"
 
-# 3. Configure
-echo -e "\n${GREEN}[3/4] Configuration${NC}"
+# 4. Configuration Wizard
+echo -e "\n${GREEN}[4/5] Configuration${NC}"
 mkdir -p ~/.config/helium-sync
 CONFIG_FILE="$HOME/.config/helium-sync/config.json"
 
-echo "We recommend using an SSH Git URL (e.g., git@github.com:username/repo.git)"
-echo "If you use an SSH URL, Helium Sync will automatically use your existing SSH keys."
-read -p "Enter your private Git Repository URL: " GIT_URL
+# Try to load existing config if it exists
+if [ -f "$CONFIG_FILE" ]; then
+    echo "Found existing configuration."
+    EXISTING_URL=$(grep -oP '"git_url": "\K[^"]+' "$CONFIG_FILE" || echo "")
+    EXISTING_KEY=$(grep -oP '"sync_key": "\K[^"]+' "$CONFIG_FILE" || echo "")
+fi
 
-read -p "Enter a private Sync Key (for end-to-end encryption): " SYNC_KEY
+read -p "Enter your private Git Repository URL [${EXISTING_URL}]: " GIT_URL
+GIT_URL=${GIT_URL:-$EXISTING_URL}
+
+read -p "Enter your private Sync Key (End-to-End Encryption) [${EXISTING_KEY}]: " SYNC_KEY
+SYNC_KEY=${SYNC_KEY:-$EXISTING_KEY}
 
 read -p "Enter your Helium profile path (Press Enter for default: ~/.config/net.imput.helium): " HELIUM_DIR
 HELIUM_DIR=${HELIUM_DIR:-"$HOME/.config/net.imput.helium"}
@@ -54,50 +84,43 @@ cat <<EOF > "$CONFIG_FILE"
   "sync_interval_minutes": 15
 }
 EOF
-echo "Configuration saved to $CONFIG_FILE"
 
-# 4. Browser Setup
-echo -e "\n${GREEN}[4/4] Browser Integration${NC}"
-echo "To finish the setup, you need to load the extension into your browser."
-echo "Please follow these steps carefully:"
-echo "  1. Open your browser (Chrome/Brave/Helium)."
-echo "  2. Navigate to chrome://extensions"
-echo "  3. Turn on 'Developer mode' (usually a toggle in the top right)."
-echo "  4. Click 'Load unpacked'."
-echo "  5. Select this folder: $EXT_PATH"
-echo "  6. Find 'Helium Sync' in your extensions list and copy its 'ID' (a long string of lowercase letters)."
+# 5. Browser Registration
+echo -e "\n${GREEN}[5/5] Registering with Browsers...${NC}"
+echo "Please ensure the extension is loaded in your browser."
+echo "1. Go to chrome://extensions"
+echo "2. Load Unpacked: $EXT_PATH"
 echo ""
-read -p "Paste your Extension ID here: " EXT_ID
+read -p "Paste the Extension ID here: " EXT_ID
 
-if [ -z "$EXT_ID" ]; then
-    echo "Extension ID is required. Exiting."
-    exit 1
-fi
+if [ ! -z "$EXT_ID" ]; then
+    HOST_DIRS=(
+      "$HOME/.config/google-chrome/NativeMessagingHosts"
+      "$HOME/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts"
+      "$HOME/.config/net.imput.helium/NativeMessagingHosts"
+      "$HOME/.config/chromium/NativeMessagingHosts"
+    )
 
-# Write Native Messaging Host JSON to Chrome, Brave, and Helium paths
-HOST_DIRS=(
-  "$HOME/.config/google-chrome/NativeMessagingHosts"
-  "$HOME/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts"
-  "$HOME/.config/net.imput.helium/NativeMessagingHosts"
-)
-
-for DIR in "${HOST_DIRS[@]}"; do
-    mkdir -p "$DIR"
-    HOST_FILE="$DIR/com.stonespren.heliumsync.json"
-    cat <<EOF > "$HOST_FILE"
+    for DIR in "${HOST_DIRS[@]}"; do
+        mkdir -p "$DIR"
+        HOST_FILE="$DIR/com.stonespren.heliumsync.json"
+        cat <<EOF > "$HOST_FILE"
 {
   "name": "com.stonespren.heliumsync",
   "description": "Helium Sync Native Host",
-  "path": "$BIN_PATH",
+  "path": "$PROJECT_ROOT/helium-sync-wrapper.sh",
   "type": "stdio",
   "allowed_origins": [
     "chrome-extension://$EXT_ID/"
   ]
 }
 EOF
-done
+    done
+fi
 
-echo -e "\n${GREEN}Native Messaging Host registered successfully!${NC}"
+# Setup autostart
+"$PROJECT_ROOT/scripts/setup-tray-autostart.sh"
+
 echo -e "\n${BLUE}=== Setup Complete! ===${NC}"
-echo "1. Click the Helium Sync icon in your browser's toolbar."
-echo "2. Click 'Sync Now' to start synchronizing your profile to your private Git repo!"
+echo "The Tray Icon has been started and set to autostart on login."
+echo "You can now sync via the browser extension or system tray."

@@ -1,41 +1,44 @@
-# Maintainer: stonespren
-pkgname=helium-sync
-pkgver=0.3.0
+# Maintainer: Matt Deloughry <matt@deloughry.co.uk>
+pkgname=helium-sync-git
+pkgver=1.1.0
 pkgrel=1
-pkgdesc="Synchronize Helium browser profile data across devices using a private Git repository"
+pkgdesc="Secure, encrypted Helium browser profile synchronization via Git"
 arch=('x86_64')
-url="https://github.com/stonespren/helium-sync"
+url="https://github.com/mdeloughry/helium-sync-git"
 license=('MIT')
-depends=()
-makedepends=('go')
-optdepends=('aws-cli-v2: for setup script')
-backup=()
-source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/v${pkgver}.tar.gz")
+depends=('libayatana-appindicator3' 'libappindicator-gtk3' 'xdg-utils')
+makedepends=('go' 'nodejs' 'npm' 'git')
+provides=('helium-sync')
+conflicts=('helium-sync')
+source=("git+https://github.com/mdeloughry/helium-sync-git.git")
 sha256sums=('SKIP')
 
 build() {
-    cd "${pkgname}-${pkgver}"
-    export CGO_ENABLED=0
-    export GOFLAGS="-buildmode=pie -trimpath"
-    go build -ldflags "-s -w -X main.version=${pkgver}" -o ${pkgname} ./cmd/helium-sync/
+    cd "${pkgname%-git}"
+    
+    # Build Go Engine
+    go build -o helium-sync ./cmd/helium-sync
+    
+    # Build Extension
+    cd extension
+    npm install
+    npm run build
 }
 
 package() {
-    cd "${pkgname}-${pkgver}"
+    cd "${pkgname%-git}"
 
     # Binary
-    install -Dm755 "${pkgname}" "${pkgdir}/usr/bin/${pkgname}"
+    install -Dm755 "helium-sync" "${pkgdir}/usr/bin/helium-sync"
 
-    # Systemd user units
-    install -Dm644 pkg/helium-sync.service "${pkgdir}/usr/lib/systemd/user/helium-sync.service"
-    install -Dm644 pkg/helium-sync.timer "${pkgdir}/usr/lib/systemd/user/helium-sync.timer"
+    # Install scripts
+    install -Dm755 "scripts/install.sh" "${pkgdir}/usr/share/helium-sync/install.sh"
+    install -Dm755 "scripts/setup-tray-autostart.sh" "${pkgdir}/usr/share/helium-sync/setup-tray-autostart.sh"
 
-    # Setup script
-    install -Dm755 scripts/setup.sh "${pkgdir}/usr/share/${pkgname}/setup.sh"
+    # Extension (pre-built)
+    mkdir -p "${pkgdir}/usr/share/helium-sync/extension"
+    cp -r extension/.output/* "${pkgdir}/usr/share/helium-sync/extension/"
 
     # License
     install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
-
-    # README
-    install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
 }
