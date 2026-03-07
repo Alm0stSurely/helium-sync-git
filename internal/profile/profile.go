@@ -13,9 +13,12 @@ import (
 
 var AllowedPaths = []string{
 	"Preferences",
+	"Secure Preferences",
 	"Bookmarks",
 	"History",
 	"Extensions",
+	"Extension State",
+	"Extension Cookies",
 	"Local Extension Settings",
 }
 
