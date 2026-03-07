@@ -12,24 +12,28 @@ import (
 )
 
 const (
-	saltSize   = 16
-	keySize    = 32
-	iterations = 100000
+	saltSize          = 16
+	keySize           = 32
+	DefaultIterations = 600000
+	LegacyIterations  = 100000
 )
 
-// DeriveKey turns a passphrase and salt into a 32-byte key.
-func DeriveKey(passphrase string, salt []byte) []byte {
+// DeriveKey turns a passphrase and salt into a 32-byte key using the specified iterations.
+func DeriveKey(passphrase string, salt []byte, iterations int) []byte {
+	if iterations <= 0 {
+		iterations = DefaultIterations
+	}
 	return pbkdf2.Key([]byte(passphrase), salt, iterations, keySize, sha256.New)
 }
 
-// Encrypt encrypts data using AES-GCM with a key derived from the passphrase.
-func Encrypt(data []byte, passphrase string) ([]byte, error) {
+// Encrypt encrypts data using AES-GCM with a key derived from the passphrase with specific iterations.
+func Encrypt(data []byte, passphrase string, iterations int) ([]byte, error) {
 	salt := make([]byte, saltSize)
 	if _, err := io.ReadFull(rand.Reader, salt); err != nil {
 		return nil, err
 	}
 
-	key := DeriveKey(passphrase, salt)
+	key := DeriveKey(passphrase, salt, iterations)
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -53,14 +57,18 @@ func Encrypt(data []byte, passphrase string) ([]byte, error) {
 	return result, nil
 }
 
-// Decrypt decrypts data encrypted with Encrypt.
-func Decrypt(data []byte, passphrase string) ([]byte, error) {
+// Decrypt decrypts data encrypted with Encrypt using the specified iterations.
+func Decrypt(data []byte, passphrase string, iterations int) ([]byte, error) {
 	if len(data) < saltSize+12 { // salt + minimum nonce
 		return nil, fmt.Errorf("ciphertext too short")
 	}
 
+	if iterations <= 0 {
+		iterations = LegacyIterations // Default for decryption if unknown is legacy (100k)
+	}
+
 	salt := data[:saltSize]
-	key := DeriveKey(passphrase, salt)
+	key := DeriveKey(passphrase, salt, iterations)
 
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -78,7 +86,7 @@ func Decrypt(data []byte, passphrase string) ([]byte, error) {
 
 	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
 	if err != nil {
-		return nil, fmt.Errorf("decryption failed (wrong key?): %w", err)
+		return nil, fmt.Errorf("decryption failed (wrong key or iteration count?): %w", err)
 	}
 
 	return plaintext, nil
