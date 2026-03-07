@@ -108,7 +108,9 @@ func performTraySync() {
 		return sync.ChoiceKeepLocal, nil
 	})
 
-	_, err = engine.SyncAllProfiles(context.Background(), false)
+	// Always use force=true when manually triggered from the tray icon,
+	// as the active profile may be locked by the browser.
+	_, err = engine.SyncAllProfiles(context.Background(), false, true)
 	if err != nil {
 		systray.SetTooltip("Helium Sync - Sync Failed")
 		systray.SetIcon(IconError)

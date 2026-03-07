@@ -48,6 +48,9 @@ cd helium-sync
 cd helium-sync
 go build -o helium-sync ./cmd/helium-sync
 
+# Sync your data (Use --force if your browser is currently open)
+./helium-sync sync --force
+
 # Start the Tray Icon
 ./helium-sync tray &
 ```

@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/helium-sync sync --background
+ExecStart=/usr/bin/helium-sync sync --background --force
 Nice=19
 IOSchedulingClass=idle
 MemoryMax=100M

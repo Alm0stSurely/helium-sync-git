@@ -261,7 +261,18 @@ func (g *GitBackend) DownloadFile(ctx context.Context, profileName, relPath, loc
 	}
 
 	os.MkdirAll(filepath.Dir(localPath), 0755)
-	return os.WriteFile(localPath, data, 0644)
+	
+	tmpPath := localPath + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
+		return fmt.Errorf("writing temp file: %w", err)
+	}
+	
+	if err := os.Rename(tmpPath, localPath); err != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("renaming to destination: %w", err)
+	}
+	
+	return nil
 }
 
 func (g *GitBackend) DeleteFile(ctx context.Context, profileName, relPath string) error {

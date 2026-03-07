@@ -140,7 +140,7 @@ func ReleaseLock(f *os.File) {
 }
 
 // SyncProfile synchronizes a single profile using three-way merge.
-func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interactive bool) (*SyncResult, error) {
+func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interactive bool, force bool) (*SyncResult, error) {
 	e.logger.Infof("starting sync for profile: %s", prof.Name)
 	result := &SyncResult{ProfileName: prof.Name}
 
@@ -155,8 +155,12 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 
 	// Check if Helium holds the profile lock
 	if profile.IsLocked(prof.Path) {
-		e.logger.Warn("profile is locked by Helium, skipping sync")
-		return nil, fmt.Errorf("profile %s is locked by Helium browser", prof.Name)
+		if force {
+			e.logger.Warn("profile is locked by Helium, proceeding anyway (force mode)")
+		} else {
+			e.logger.Warn("profile is locked by Helium, skipping sync")
+			return nil, fmt.Errorf("profile %s is locked by Helium browser", prof.Name)
+		}
 	}
 
 	// Step 1-2: Scan local profile and build checksum map
@@ -380,7 +384,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 }
 
 // SyncAllProfiles syncs all discovered profiles, filtered by config if set.
-func (e *Engine) SyncAllProfiles(ctx context.Context, interactive bool) ([]*SyncResult, error) {
+func (e *Engine) SyncAllProfiles(ctx context.Context, interactive bool, force bool) ([]*SyncResult, error) {
 	profiles, err := profile.Discover(e.cfg.HeliumDir)
 	if err != nil {
 		return nil, fmt.Errorf("discovering profiles: %w", err)
@@ -412,7 +416,7 @@ func (e *Engine) SyncAllProfiles(ctx context.Context, interactive bool) ([]*Sync
 
 	var results []*SyncResult
 	for _, prof := range profiles {
-		result, err := e.SyncProfile(ctx, prof, interactive)
+		result, err := e.SyncProfile(ctx, prof, interactive, force)
 		if err != nil {
 			e.logger.Error(fmt.Sprintf("sync failed for %s", prof.Name), err)
 			results = append(results, &SyncResult{

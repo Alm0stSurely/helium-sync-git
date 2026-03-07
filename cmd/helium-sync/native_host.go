@@ -118,7 +118,9 @@ func handleSync() {
 		return
 	}
 
-	_, err = engine.SyncAllProfiles(context.Background(), false)
+	// Always use force=true when triggered from the browser extension, 
+	// as the active profile will naturally be locked by Helium.
+	_, err = engine.SyncAllProfiles(context.Background(), false, true)
 	if err != nil {
 		sendResponse(NativeResponse{Status: "ERROR", Message: err.Error()})
 	} else {

@@ -15,22 +15,24 @@ import (
 func newSyncCmd() *cobra.Command {
 	var profileName string
 	var background bool
+	var force bool
 
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Manually sync profile data",
 		Long:  "Synchronize Helium browser profile data with the configured remote.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSync(profileName, background)
+			return runSync(profileName, background, force)
 		},
 	}
 	cmd.Flags().StringVar(&profileName, "profile", "", "Specific profile name to sync")
 	cmd.Flags().BoolVar(&background, "background", false, "Run in background mode (no stdout, used by systemd)")
+	cmd.Flags().BoolVar(&force, "force", false, "Force sync even if profile is locked")
 
 	return cmd
 }
 
-func runSync(profileName string, background bool) error {
+func runSync(profileName string, background bool, force bool) error {
 	if err := hsync.Init(background); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: failed to initialize logging: %v\n", err)
 	}
@@ -65,7 +67,7 @@ func runSync(profileName string, background bool) error {
 			Name: profileName,
 			Path: fmt.Sprintf("%s/%s", cfg.HeliumDir, profileName),
 		}
-		result, err := engine.SyncProfile(ctx, prof, !background)
+		result, err := engine.SyncProfile(ctx, prof, !background, force)
 		if err != nil {
 			return err
 		}
@@ -75,7 +77,7 @@ func runSync(profileName string, background bool) error {
 	}
 
 	// Sync all profiles
-	results, err := engine.SyncAllProfiles(ctx, !background)
+	results, err := engine.SyncAllProfiles(ctx, !background, force)
 	if err != nil {
 		return err
 	}
