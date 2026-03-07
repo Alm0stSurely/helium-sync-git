@@ -19,6 +19,7 @@ var AllowedPaths = []string{
 	"Extensions",
 	"Extension State",
 	"Extension Cookies",
+	"Local Storage",
 	"Local Extension Settings",
 }
 
@@ -100,7 +101,18 @@ func IsAllowed(relPath string) bool {
 			}
 		}
 		if strings.HasSuffix(strings.ToLower(part), ".ldb") {
-			return false
+			// Allow .ldb files specifically for extensions and local storage
+			isExtensionData := false
+			extensionDirs := []string{"Extensions", "Extension State", "Local Extension Settings", "Local Storage"}
+			for _, dir := range extensionDirs {
+				if parts[0] == dir {
+					isExtensionData = true
+					break
+				}
+			}
+			if !isExtensionData {
+				return false
+			}
 		}
 	}
 

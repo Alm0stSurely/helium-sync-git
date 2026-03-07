@@ -160,10 +160,15 @@ func (g *GitBackend) GetManifest(ctx context.Context, profileName string) (*back
 
 	// Decrypt manifest
 	if g.syncKey != "" {
-		data, err = encryption.Decrypt(data, g.syncKey)
+		// Try legacy iterations first (backward compatibility), then default
+		decrypted, err := encryption.Decrypt(data, g.syncKey, encryption.LegacyIterations)
+		if err != nil {
+			decrypted, err = encryption.Decrypt(data, g.syncKey, encryption.DefaultIterations)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("decrypting manifest: %w", err)
 		}
+		data = decrypted
 	}
 
 	var m backend.Manifest
@@ -180,11 +185,17 @@ func (g *GitBackend) PutManifest(ctx context.Context, profileName string, manife
 	}
 	path := filepath.Join(g.repoDir, profileName, "manifest.json")
 	os.MkdirAll(filepath.Dir(path), 0755)
+
+	// Ensure manifest tracks its own encryption iterations
+	if manifest.Iterations <= 0 {
+		manifest.Iterations = encryption.DefaultIterations
+	}
+
 	data, _ := json.MarshalIndent(manifest, "", "  ")
 
 	// Encrypt manifest
 	if g.syncKey != "" {
-		data, err = encryption.Encrypt(data, g.syncKey)
+		data, err = encryption.Encrypt(data, g.syncKey, manifest.Iterations)
 		if err != nil {
 			return fmt.Errorf("encrypting manifest: %w", err)
 		}
@@ -220,7 +231,7 @@ func (g *GitBackend) PutManifest(ctx context.Context, profileName string, manife
 	return nil
 }
 
-func (g *GitBackend) UploadFile(ctx context.Context, profileName, relPath, localPath string) error {
+func (g *GitBackend) UploadFile(ctx context.Context, profileName, relPath, localPath string, iterations int) error {
 	repoPath := filepath.Join(g.repoDir, profileName, "files", relPath)
 	os.MkdirAll(filepath.Dir(repoPath), 0755)
 
@@ -231,7 +242,10 @@ func (g *GitBackend) UploadFile(ctx context.Context, profileName, relPath, local
 
 	// Encrypt file
 	if g.syncKey != "" {
-		data, err = encryption.Encrypt(data, g.syncKey)
+		if iterations <= 0 {
+			iterations = encryption.DefaultIterations
+		}
+		data, err = encryption.Encrypt(data, g.syncKey, iterations)
 		if err != nil {
 			return fmt.Errorf("encrypting %s: %w", relPath, err)
 		}
@@ -240,7 +254,7 @@ func (g *GitBackend) UploadFile(ctx context.Context, profileName, relPath, local
 	return os.WriteFile(repoPath, data, 0644)
 }
 
-func (g *GitBackend) DownloadFile(ctx context.Context, profileName, relPath, localPath string) error {
+func (g *GitBackend) DownloadFile(ctx context.Context, profileName, relPath, localPath string, iterations int) error {
 	_, err := g.ensureRepo()
 	if err != nil {
 		return err
@@ -254,7 +268,10 @@ func (g *GitBackend) DownloadFile(ctx context.Context, profileName, relPath, loc
 
 	// Decrypt file
 	if g.syncKey != "" {
-		data, err = encryption.Decrypt(data, g.syncKey)
+		if iterations <= 0 {
+			iterations = encryption.LegacyIterations
+		}
+		data, err = encryption.Decrypt(data, g.syncKey, iterations)
 		if err != nil {
 			return fmt.Errorf("decrypting %s: %w", relPath, err)
 		}

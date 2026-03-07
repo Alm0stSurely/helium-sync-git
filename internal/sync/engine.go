@@ -14,6 +14,7 @@ import (
 
 	"github.com/stonespren/helium-sync/internal/backend"
 	"github.com/stonespren/helium-sync/internal/config"
+	"github.com/stonespren/helium-sync/internal/encryption"
 	"github.com/stonespren/helium-sync/internal/git"
 	"github.com/stonespren/helium-sync/internal/profile"
 )
@@ -269,7 +270,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 					return
 				}
 				e.logger.Debugf("uploading (new local): %s", d.RelPath)
-				if err := e.backend.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath); err != nil {
+				if err := e.backend.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath, remoteManifest.Iterations); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("upload %s: %v", d.RelPath, err))
 					return
 				}
@@ -280,7 +281,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 				// New remote file — download
 				localPath := filepath.Join(prof.Path, d.RelPath)
 				e.logger.Debugf("downloading (new remote): %s", d.RelPath)
-				if err := e.backend.DownloadFile(ctx, prof.Name, d.RelPath, localPath); err != nil {
+				if err := e.backend.DownloadFile(ctx, prof.Name, d.RelPath, localPath, remoteManifest.Iterations); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("download %s: %v", d.RelPath, err))
 					return
 				}
@@ -294,7 +295,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 					return
 				}
 				e.logger.Debugf("uploading (local changed): %s", d.RelPath)
-				if err := e.backend.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath); err != nil {
+				if err := e.backend.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath, remoteManifest.Iterations); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("upload %s: %v", d.RelPath, err))
 					return
 				}
@@ -305,7 +306,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 				// Remote changed, local same as baseline — download
 				localPath := filepath.Join(prof.Path, d.RelPath)
 				e.logger.Debugf("downloading (remote changed): %s", d.RelPath)
-				if err := e.backend.DownloadFile(ctx, prof.Name, d.RelPath, localPath); err != nil {
+				if err := e.backend.DownloadFile(ctx, prof.Name, d.RelPath, localPath, remoteManifest.Iterations); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("download %s: %v", d.RelPath, err))
 					return
 				}
@@ -320,7 +321,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 						return
 					}
 					e.logger.Debugf("uploading (conflict, keep local): %s", d.RelPath)
-					if err := e.backend.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath); err != nil {
+					if err := e.backend.UploadFile(ctx, prof.Name, d.RelPath, entry.FullPath, remoteManifest.Iterations); err != nil {
 						result.Errors = append(result.Errors, fmt.Sprintf("upload %s: %v", d.RelPath, err))
 						return
 					}
@@ -329,7 +330,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 				} else {
 					localPath := filepath.Join(prof.Path, d.RelPath)
 					e.logger.Debugf("downloading (conflict, keep remote): %s", d.RelPath)
-					if err := e.backend.DownloadFile(ctx, prof.Name, d.RelPath, localPath); err != nil {
+					if err := e.backend.DownloadFile(ctx, prof.Name, d.RelPath, localPath, remoteManifest.Iterations); err != nil {
 						result.Errors = append(result.Errors, fmt.Sprintf("download %s: %v", d.RelPath, err))
 						return
 					}
@@ -365,9 +366,14 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 	// Step 6: Update remote manifest
 	now := time.Now().UTC()
 	newManifest := &backend.Manifest{
-		DeviceID:         deviceID,
+		DeviceID:          deviceID,
 		LastSyncTimestamp: now,
-		FileChecksums:    mergedChecksums,
+		FileChecksums:     mergedChecksums,
+		Iterations:        remoteManifest.Iterations,
+	}
+	// Upgrade iterations if they were legacy
+	if newManifest.Iterations < encryption.DefaultIterations {
+		newManifest.Iterations = encryption.DefaultIterations
 	}
 	if err := e.backend.PutManifest(ctx, prof.Name, newManifest); err != nil {
 		return nil, fmt.Errorf("updating manifest: %w", err)
@@ -452,7 +458,7 @@ func (e *Engine) RestoreProfile(ctx context.Context, prof profile.Profile) (*Syn
 		}
 		localPath := filepath.Join(prof.Path, relPath)
 		e.logger.Debugf("restoring: %s", relPath)
-		if err := e.backend.DownloadFile(ctx, prof.Name, relPath, localPath); err != nil {
+		if err := e.backend.DownloadFile(ctx, prof.Name, relPath, localPath, manifest.Iterations); err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("restore %s: %v", relPath, err))
 			e.incrementProgress()
 			continue
@@ -465,9 +471,10 @@ func (e *Engine) RestoreProfile(ctx context.Context, prof profile.Profile) (*Syn
 	deviceID, _ := config.GetDeviceID()
 	now := time.Now().UTC()
 	newManifest := &backend.Manifest{
-		DeviceID:         deviceID,
+		DeviceID:          deviceID,
 		LastSyncTimestamp: now,
-		FileChecksums:    manifest.FileChecksums,
+		FileChecksums:     manifest.FileChecksums,
+		Iterations:        manifest.Iterations,
 	}
 	if err := e.backend.PutManifest(ctx, prof.Name, newManifest); err != nil {
 		e.logger.Error("failed to update manifest after restore", err)
@@ -492,7 +499,7 @@ func (e *Engine) initialUpload(ctx context.Context, prof profile.Profile, files 
 	e.startProgress("Uploading", len(files))
 	for _, f := range files {
 		e.logger.Debugf("uploading (initial): %s", f.RelPath)
-		if err := e.backend.UploadFile(ctx, prof.Name, f.RelPath, f.FullPath); err != nil {
+		if err := e.backend.UploadFile(ctx, prof.Name, f.RelPath, f.FullPath, encryption.DefaultIterations); err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("upload %s: %v", f.RelPath, err))
 			e.incrementProgress()
 			continue
@@ -504,9 +511,10 @@ func (e *Engine) initialUpload(ctx context.Context, prof profile.Profile, files 
 
 	now := time.Now().UTC()
 	manifest := &backend.Manifest{
-		DeviceID:         deviceID,
+		DeviceID:          deviceID,
 		LastSyncTimestamp: now,
-		FileChecksums:    checksums,
+		FileChecksums:     checksums,
+		Iterations:        encryption.DefaultIterations,
 	}
 	if err := e.backend.PutManifest(ctx, prof.Name, manifest); err != nil {
 		return nil, fmt.Errorf("initial manifest upload: %w", err)
