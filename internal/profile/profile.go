@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 var AllowedPaths = []string{
@@ -126,13 +127,22 @@ func IsAllowed(relPath string) bool {
 }
 
 type FileEntry struct {
-	RelPath  string
-	FullPath string
-	Checksum string
-	Size     int64
+	RelPath   string
+	FullPath  string
+	Checksum  string
+	Size      int64
+	ModTime   time.Time
+	FromCache bool // true if checksum was reused from cache
 }
 
-func ScanProfile(profilePath string) ([]FileEntry, error) {
+// CachedFileInfo stores metadata for cache-based skipping
+type CachedFileInfo struct {
+	Checksum string    `json:"checksum"`
+	Size     int64     `json:"size"`
+	ModTime  time.Time `json:"mod_time"`
+}
+
+func ScanProfile(profilePath string, cache map[string]CachedFileInfo) ([]FileEntry, error) {
 	var entries []FileEntry
 
 	for _, allowed := range AllowedPaths {
@@ -157,15 +167,17 @@ func ScanProfile(profilePath string) ([]FileEntry, error) {
 				if !IsAllowed(rel) {
 					return nil
 				}
-				checksum, err := checksumFile(path)
-				if err != nil {
+				checksum, fromCache, skip := computeChecksumCached(rel, path, fi, cache)
+				if skip {
 					return nil
 				}
 				entries = append(entries, FileEntry{
-					RelPath:  rel,
-					FullPath: path,
-					Checksum: checksum,
-					Size:     fi.Size(),
+					RelPath:   rel,
+					FullPath:  path,
+					Checksum:  checksum,
+					Size:      fi.Size(),
+					ModTime:   fi.ModTime(),
+					FromCache: fromCache,
 				})
 				return nil
 			})
@@ -177,20 +189,41 @@ func ScanProfile(profilePath string) ([]FileEntry, error) {
 			if !IsAllowed(rel) {
 				continue
 			}
-			checksum, err := checksumFile(fullPath)
-			if err != nil {
+			checksum, fromCache, skip := computeChecksumCached(rel, fullPath, info, cache)
+			if skip {
 				continue
 			}
 			entries = append(entries, FileEntry{
-				RelPath:  rel,
-				FullPath: fullPath,
-				Checksum: checksum,
-				Size:     info.Size(),
+				RelPath:   rel,
+				FullPath:  fullPath,
+				Checksum:  checksum,
+				Size:      info.Size(),
+				ModTime:   info.ModTime(),
+				FromCache: fromCache,
 			})
 		}
 	}
 
 	return entries, nil
+}
+
+// computeChecksumCached returns the checksum for a file, using the cache if metadata matches.
+// fromCache is true if the checksum was reused from cache.
+// skip is true if the file could not be processed (but this is not an error for scanning).
+func computeChecksumCached(relPath, fullPath string, fi os.FileInfo, cache map[string]CachedFileInfo) (checksum string, fromCache, skip bool) {
+	// Check cache: if size and mod time match, reuse checksum
+	if cached, ok := cache[relPath]; ok {
+		if cached.Size == fi.Size() && cached.ModTime.Equal(fi.ModTime()) {
+			return cached.Checksum, true, false
+		}
+	}
+
+	// Compute fresh checksum
+	cs, err := checksumFile(fullPath)
+	if err != nil {
+		return "", false, true
+	}
+	return cs, false, false
 }
 
 func checksumFile(path string) (string, error) {

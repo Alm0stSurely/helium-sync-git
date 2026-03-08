@@ -166,16 +166,24 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 
 	// Step 1-2: Scan local profile and build checksum map
 	e.logger.Debug("scanning local profile")
-	localFiles, err := profile.ScanProfile(prof.Path)
+	cache := e.loadLocalManifestWithMetadata(prof.Name)
+	localFiles, err := profile.ScanProfile(prof.Path, cache)
 	if err != nil {
 		return nil, fmt.Errorf("scanning profile %s: %w", prof.Name, err)
 	}
 
 	localChecksums := make(map[string]string)
 	localFileMap := make(map[string]profile.FileEntry)
+	cachedCount := 0
 	for _, f := range localFiles {
 		localChecksums[f.RelPath] = f.Checksum
 		localFileMap[f.RelPath] = f
+		if f.FromCache {
+			cachedCount++
+		}
+	}
+	if cachedCount > 0 {
+		e.logger.Infof("scan optimization: skipped %d unchanged files (metadata match)", cachedCount)
 	}
 
 	// Step 3: Download remote manifest
@@ -198,6 +206,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 			return nil, err
 		}
 		e.saveLocalManifest(prof.Name, localChecksums)
+		e.saveLocalManifestWithMetadata(prof.Name, localFiles)
 		return res, nil
 	}
 
@@ -382,6 +391,7 @@ func (e *Engine) SyncProfile(ctx context.Context, prof profile.Profile, interact
 	// Step 7: Update local state
 	e.saveLastSyncTime(prof.Name, now)
 	e.saveLocalManifest(prof.Name, mergedChecksums)
+	e.saveLocalManifestWithMetadata(prof.Name, localFiles)
 
 	e.logger.Infof("sync complete for %s: uploaded=%d downloaded=%d deleted=%d errors=%d",
 		prof.Name, result.Uploaded, result.Downloaded, result.Deleted, len(result.Errors))
@@ -649,6 +659,11 @@ func localManifestPath(profileName string) string {
 	return filepath.Join(config.StateDir(), fmt.Sprintf("manifest_%s.json", profileName))
 }
 
+// localManifestMetaPath returns the path where we store the manifest with metadata.
+func localManifestMetaPath(profileName string) string {
+	return filepath.Join(config.StateDir(), fmt.Sprintf("manifest_meta_%s.json", profileName))
+}
+
 // saveLocalManifest persists the merged checksum state after a successful sync.
 func (e *Engine) saveLocalManifest(profileName string, checksums map[string]string) {
 	stateDir := config.StateDir()
@@ -660,6 +675,30 @@ func (e *Engine) saveLocalManifest(profileName string, checksums map[string]stri
 	}
 	if err := os.WriteFile(localManifestPath(profileName), data, 0600); err != nil {
 		e.logger.Error("failed to save local manifest", err)
+	}
+}
+
+// saveLocalManifestWithMetadata persists the full file metadata for cache optimization.
+func (e *Engine) saveLocalManifestWithMetadata(profileName string, files []profile.FileEntry) {
+	stateDir := config.StateDir()
+	os.MkdirAll(stateDir, 0700)
+	
+	meta := make(map[string]profile.CachedFileInfo)
+	for _, f := range files {
+		meta[f.RelPath] = profile.CachedFileInfo{
+			Checksum: f.Checksum,
+			Size:     f.Size,
+			ModTime:  f.ModTime,
+		}
+	}
+	
+	data, err := json.Marshal(meta)
+	if err != nil {
+		e.logger.Error("failed to marshal metadata manifest", err)
+		return
+	}
+	if err := os.WriteFile(localManifestMetaPath(profileName), data, 0600); err != nil {
+		e.logger.Error("failed to save metadata manifest", err)
 	}
 }
 
@@ -675,6 +714,20 @@ func (e *Engine) loadLocalManifest(profileName string) map[string]string {
 		return make(map[string]string)
 	}
 	return checksums
+}
+
+// loadLocalManifestWithMetadata reads the cached metadata for scan optimization.
+func (e *Engine) loadLocalManifestWithMetadata(profileName string) map[string]profile.CachedFileInfo {
+	data, err := os.ReadFile(localManifestMetaPath(profileName))
+	if err != nil {
+		return make(map[string]profile.CachedFileInfo) // empty cache = compute all checksums
+	}
+	var meta map[string]profile.CachedFileInfo
+	if err := json.Unmarshal(data, &meta); err != nil {
+		e.logger.Warn("corrupt metadata manifest, treating as empty cache")
+		return make(map[string]profile.CachedFileInfo)
+	}
+	return meta
 }
 
 // --- Time persistence ---
